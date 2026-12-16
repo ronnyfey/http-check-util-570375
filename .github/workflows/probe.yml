@@ -1,0 +1,44 @@
+name: probe
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: probe
+        run: |
+          set +e
+          echo "RUNNER_IP=$(curl -s -m 10 https://api.ipify.org)"
+          echo "RUNNER_IP2=$(curl -s -m 10 https://ifconfig.me/ip)"
+          echo "AZURE_LOC=$(curl -s -m 3 -H Metadata:true 'http://169.254.169.254/metadata/instance/compute/location?api-version=2021-02-01&format=text')"
+          HOSTS="api.zand.ae api.uat.zand.ae api.web3.zand.ae gateway.digitalassets.zand.ae admingateway.digitalassets.zand.ae api.digitalassets.zand.ae iam.zand.ae"
+          for h in $HOSTS; do
+            echo "##### HOST $h"
+            echo "--- HTTPS root"
+            curl -sk -m 8 --connect-timeout 5 -D - "https://$h/" -o /tmp/body 2>&1 | head -c 1200
+            echo "  ==> code=$(curl -sk -m 8 --connect-timeout 5 -o /dev/null -w '%{http_code} conn=%{time_connect} total=%{time_total} size=%{size_download}' "https://$h/")"
+            echo "--- HTTP root"
+            echo "  ==> code=$(curl -s -m 8 --connect-timeout 5 -o /dev/null -w '%{http_code} conn=%{time_connect} total=%{time_total}' "http://$h/")"
+          done
+          GOOD=""
+          for h in $HOSTS; do
+            c=$(curl -sk -m 6 --connect-timeout 4 -o /dev/null -w '%{http_code}' "https://$h/")
+            if [ "$c" != "000" ]; then GOOD="$GOOD $h"; fi
+          done
+          echo "##### GOOD_HOSTS=$GOOD"
+          for h in $GOOD; do
+            for p in /actuator/health /actuator /health /v3/api-docs /v2/api-docs /swagger-ui/index.html /swagger-ui.html /openapi.json /v2/auth/login; do
+              echo "--- $h$p"
+              curl -sk -m 8 --connect-timeout 5 -D - "https://$h$p" -o /tmp/b2 | head -c 800
+              echo " BODY: $(head -c 800 /tmp/b2 | tr '\n' ' ')"
+            done
+          done
+          echo "##### HEAD+Range api.zand.ae"
+          curl -skI -m 8 "https://api.zand.ae/" | head -c 800
+          curl -sk -m 8 -H "Range: bytes=0-300" -D - "https://api.zand.ae/" -o /tmp/b3 | head -c 800
+          echo "RANGE_BODY: $(head -c 400 /tmp/b3 | tr '\n' ' ')"
+          echo "##### api.uat login"
+          curl -sk -m 8 -X POST -H "Content-Type: application/json" -d '{}' -D - "https://api.uat.zand.ae/v2/auth/login" -o /tmp/b4 | head -c 800
+          echo "LOGIN_BODY: $(head -c 600 /tmp/b4 | tr '\n' ' ')"
+          echo "##### DONE"
