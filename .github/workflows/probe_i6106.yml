@@ -1,0 +1,33 @@
+name: probe6106
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: target url
+        required: true
+jobs:
+  probe6106:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: run
+        env:
+          TARGET: ${{ inputs.url }}
+        run: |
+          python3 - <<'PY'
+          import os, socket, requests, ssl
+          from urllib.parse import urlparse
+          t=os.environ['TARGET']
+          u=urlparse(t)
+          try:
+              print('DNS', socket.getaddrinfo(u.hostname, u.port or 443, proto=socket.IPPROTO_TCP)[:4])
+          except Exception as e:
+              print('DNSERR', repr(e))
+          try:
+              r=requests.get(t, headers={'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'}, timeout=20, verify=False)
+              print('STATUS', r.status_code, 'BYTES', len(r.content))
+              for k,v in r.headers.items(): print('H', k, ':', v)
+              print('BODY', r.text[:1500].replace('\n',' '))
+          except Exception as e:
+              print('REQERR', repr(e))
+          PY
